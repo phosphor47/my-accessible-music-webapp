@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual Skoog — Switch-Accessible 3D Musical Cube</title>
+
+  <!-- Google Fonts: Lexend for high accessibility & readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Three.js (r128) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Lexend', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            studio: {
+              950: '#0a0d14',
+              900: '#111622',
+              800: '#1a2234',
+              700: '#26314a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow-x: hidden;
+      font-family: 'Lexend', sans-serif;
+      background-color: #0a0d14;
+      color: #f8fafc;
+    }
+
+    /* High contrast mode overrides */
+    body.high-contrast {
+      background-color: #000000;
+    }
+    body.high-contrast .studio-panel {
+      background-color: #09090b;
+      border-color: #ffffff;
+      border-width: 2px;
+    }
+
+    /* Custom subtle scrollbars for settings drawer on smaller viewports */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.5);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+
+    /* Switch button press tactile styling */
+    .switch-btn {
+      transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, background-color 0.12s ease;
+    }
+    .switch-btn:active,
+    .switch-btn.is-active {
+      transform: translateY(4px) scale(0.97);
+    }
+
+    /* Pulse ring on active note play */
+    @keyframes noteRipple {
+      0% {
+        transform: scale(0.95);
+        opacity: 0.9;
+      }
+      100% {
+        transform: scale(1.25);
+        opacity: 0;
+      }
+    }
+    .animate-ripple {
+      animation: noteRipple 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Canvas container */
+    #canvas-wrapper canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-studio-950 text-slate-100 antialiased selection:bg-indigo-500 selection:text-white">
+
+  <!-- Top Accessible Header Bar -->
+  <header class="w-full border-b border-slate-800/90 bg-studio-900/90 backdrop-blur-md px-4 py-3 sm:px-6 z-20">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 via-amber-400 to-sky-500 p-0.5 shadow-lg shadow-indigo-500/20 flex-shrink-0">
+          <div class="w-full h-full bg-studio-950 rounded-[10px] flex items-center justify-center">
+            <!-- Mini Cube SVG Icon -->
+            <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+              <line x1="12" y1="22.08" x2="12" y2="12"/>
+            </svg>
+          </div>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white leading-tight">
+            Virtual Skoog
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">
+            Two-Switch &amp; Touch Accessible 3D Musical Cube
+          </p>
+        </div>
+      </div>
+
+      <!-- Quick Accessibility & Session Controls -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- Switch Lock Indicator / Toggle -->
+        <button
+          id="btn-lock-controls"
+          type="button"
+          title="Locks configuration dropdowns so Space and Enter switches always control the cube"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 border transition-all bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25"
+        >
+          <span id="lock-icon-wrap" class="inline-flex">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </span>
+          <span id="lock-label">Play Mode: Locked</span>
+        </button>
+
+        <!-- High Contrast Toggle -->
+        <button
+          id="btn-contrast"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-studio-800 hover:bg-studio-700 text-slate-200 border border-slate-700 transition-all"
+        >
+          High Contrast
+        </button>
+
+        <!-- Guided / Focus Mode Toggle (hides config sidebar for clean therapy view) -->
+        <button
+          id="btn-focus-mode"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/25 transition-all flex items-center gap-1.5"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+          </svg>
+          <span id="focus-mode-label">Focus View</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+
+    <!-- Left / Center Stage: 3D Skoog Cube + Active Readout + Big Switch Buttons -->
+    <section id="stage-section" class="lg:col-span-7 xl:col-span-8 flex flex-col justify-between gap-4">
+
+      <!-- Active Front Face Banner -->
+      <div class="studio-panel rounded-2xl bg-studio-900/90 border border-slate-800 p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+        <div class="flex items-center gap-3.5">
+          <div id="active-color-dot" class="w-11 h-11 rounded-2xl shadow-inner flex items-center justify-center font-extrabold text-lg text-slate-950 transition-colors duration-200" style="background-color: #ef4444;">
+            1
+          </div>
+          <div>
+            <div class="text-xs uppercase tracking-wider font-semibold text-slate-400">
+              Active Front Side
+            </div>
+            <div class="flex items-baseline gap-2.5">
+              <span id="active-face-name" class="text-lg sm:text-xl font-bold text-white">Front Side (Red)</span>
+              <span class="text-slate-500">•</span>
+              <span id="active-note-badge" class="text-lg sm:text-xl font-extrabold text-amber-300">C4</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status / Hint Pill -->
+        <div id="status-pill" class="px-3.5 py-1.5 rounded-xl bg-studio-800/90 border border-slate-700/80 text-xs sm:text-sm font-medium text-slate-300 flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="status-text">Ready — Press Space to Roll or Enter to Play</span>
+        </div>
+      </div>
+
+      <!-- 3D Cube Viewport -->
+      <div class="studio-panel relative flex-1 min-h-[340px] sm:min-h-[430px] rounded-3xl bg-gradient-to-b from-studio-900 via-studio-950 to-studio-900 border border-slate-800 shadow-2xl overflow-hidden flex items-center justify-center">
+        <!-- Subtle Radial Studio Glow behind cube -->
+        <div id="studio-glow" class="pointer-events-none absolute inset-0 opacity-30 transition-colors duration-500" style="background: radial-gradient(circle at 50% 50%, #ef4444 0%, transparent 65%);"></div>
+
+        <!-- Three.js Canvas Mount -->
+        <div id="canvas-wrapper" class="w-full h-full absolute inset-0"></div>
+
+        <!-- Floating Visual Note Burst Overlay -->
+        <div id="note-burst" class="pointer-events-none absolute top-5 right-5 px-4 py-2 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 text-white font-bold text-xl opacity-0 transition-opacity duration-150 shadow-lg">
+          ♪ C4
+        </div>
+
+        <!-- Subtle Bottom Instruction Overlay -->
+        <div class="pointer-events-none absolute bottom-3 left-4 right-4 flex justify-between items-center text-[11px] sm:text-xs text-slate-400/90">
+          <span>Click or tap any visible pad to play</span>
+          <span class="hidden sm:inline">Drag empty space to peek around</span>
+        </div>
+      </div>
+
+      <!-- Primary Two-Switch Access Bar (Large Touch & Switch Targets) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+        <!-- Switch 1: Rotate / Roll Die (Space) -->
+        <button
+          id="btn-switch-roll"
+          type="button"
+          class="switch-btn group relative rounded-2xl bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 p-4 sm:p-5 shadow-[0_6px_0_#b45309] border-2 border-amber-200 flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <div class="flex items-center gap-3.5 text-left">
+            <div class="w-12 h-12 rounded-xl bg-slate-950/15 flex items-center justify-center flex-shrink-0">
+              <!-- Dice / Rotate SVG -->
+              <svg class="w-7 h-7 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <rect x="3" y="3" width="18" height="18" rx="4" ry="4"></rect>
+                <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor"></circle>
+                <circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"></circle>
+                <circle cx="12" cy="12" r="1.3" fill="currentColor"></circle>
+                <circle cx="8.5" cy="15.5" r="1.3" fill="currentColor"></circle>
+                <circle cx="15.5" cy="15.5" r="1.3" fill="currentColor"></circle>
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-900/80">
+                Switch 1 • Key: Space
+              </div>
+              <div class="text-lg sm:text-xl font-extrabold leading-tight">
+                Roll Cube
+              </div>
+            </div>
+          </div>
+          <kbd class="px-3 py-1.5 rounded-xl bg-slate-950 text-amber-300 font-bold text-xs sm:text-sm shadow-inner">
+            SPACE
+          </kbd>
+        </button>
+
+        <!-- Switch 2: Play Active Side (Enter) -->
+        <button
+          id="btn-switch-play"
+          type="button"
+          class="switch-btn group relative rounded-2xl bg-gradient-to-b from-emerald-400 to-emerald-500 hover:from-emerald-300 hover:to-emerald-400 text-slate-950 p-4 sm:p-5 shadow-[0_6px_0_#047857] border-2 border-emerald-200 flex items-center justify-between gap-3 cursor-pointer"
+        >
+          <div class="flex items-center gap-3.5 text-left">
+            <div class="w-12 h-12 rounded-xl bg-slate-950/15 flex items-center justify-center flex-shrink-0">
+              <!-- Music Note / Touch Pad SVG -->
+              <svg class="w-7 h-7 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                <path d="M9 18V5l12-2v13"></path>
+                <circle cx="6" cy="18" r="3"></circle>
+                <circle cx="18" cy="16" r="3"></circle>
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-900/80">
+                Switch 2 • Key: Enter
+              </div>
+              <div class="text-lg sm:text-xl font-extrabold leading-tight">
+                Play Tone (<span id="btn-play-note-label">C4</span>)
+              </div>
+            </div>
+          </div>
+          <kbd class="px-3 py-1.5 rounded-xl bg-slate-950 text-emerald-300 font-bold text-xs sm:text-sm shadow-inner">
+            ENTER
+          </kbd>
+        </button>
+      </div>
+    </section>
+
+    <!-- Right Panel: Tone & Instrument Configuration -->
+    <aside id="config-panel" class="lg:col-span-5 xl:col-span-4 studio-panel rounded-3xl bg-studio-900/95 border border-slate-800 p-4 sm:p-6 flex flex-col justify-between gap-5 shadow-2xl">
+      <div class="space-y-5">
+        <!-- Panel Header -->
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3.5">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-white">Sound &amp; Note Setup</h2>
+            <p class="text-xs text-slate-400">Assign pitches to each of the 6 Skoog faces</p>
+          </div>
+          <button
+            id="btn-test-all"
+            type="button"
+            class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-700 text-xs font-semibold text-sky-300 border border-slate-700 transition-colors"
+          >
+            Preview Scale
+          </button>
+        </div>
+
+        <!-- Instrument Sound & Scale Preset Row -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
+          <div>
+            <label for="select-instrument" class="block text-xs font-semibold text-slate-300 mb-1.5">
+              Instrument Sound
+            </label>
+            <select
+              id="select-instrument"
+              class="config-control w-full rounded-xl bg-studio-800 border border-slate-700 text-white text-sm font-medium px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="marimba" selected>Warm Marimba</option>
+              <option value="epiano">Soft Electric Piano</option>
+              <option value="synthpad">Gentle Synth Pad</option>
+              <option value="pluck">Acoustic Pluck</option>
+              <option value="chime">Crystal Chime</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="select-preset" class="block text-xs font-semibold text-slate-300 mb-1.5">
+              Scale Preset
+            </label>
+            <select
+              id="select-preset"
+              class="config-control w-full rounded-xl bg-studio-800 border border-slate-700 text-white text-sm font-medium px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="c-major-pent" selected>C Major Pentatonic</option>
+              <option value="c-major">C Major (C4–A4)</option>
+              <option value="a-minor-pent">A Minor Pentatonic</option>
+              <option value="c-blues">C Blues Scale</option>
+              <option value="whole-tone">Dreamy Whole Tone</option>
+              <option value="low-bass">Deep Bass Tones (C3–C4)</option>
+              <option value="custom" disabled>Custom Assignment</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 6 Cube Faces Pitch Assignment List -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Cube Sides &amp; Assigned Notes
+            </span>
+            <span class="text-[11px] text-slate-500">Click row to audition</span>
+          </div>
+
+          <div id="faces-config-list" class="space-y-2.5">
+            <!-- Populated dynamically via JS for all 6 sides -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Switch Accessibility Info -->
+      <div class="rounded-2xl bg-studio-950/80 border border-slate-800/90 p-3.5 text-xs text-slate-400 space-y-1.5">
+        <div class="font-semibold text-slate-200 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          Switch Interface Tip
+        </div>
+        <p class="leading-relaxed">
+          Configure your switch box to send <strong class="text-amber-300">Space</strong> for Switch 1 (Roll) and <strong class="text-emerald-300">Enter</strong> for Switch 2 (Play). Dropdown focus is automatically released so switches never trigger menus accidentally.
+        </p>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * VIRTUAL SKOOG — SWITCH-ACCESSIBLE 3D MUSICAL CUBE
+     * Complete single-file implementation with Web Audio API Synthesizer & Three.js
+     * ============================================================================
+     */
+
+    // ----------------------------------------------------------------------------
+    // 1. MUSICAL NOTES & SCALES DATA
+    // ----------------------------------------------------------------------------
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+    // Generate all musical notes from C3 (MIDI 48) to C6 (MIDI 84)
+    const ALL_NOTES = [];
+    for (let midi = 48; midi <= 84; midi++) {
+      const octave = Math.floor(midi / 12) - 1;
+      const name = NOTE_NAMES[midi % 12] + octave;
+      const freq = 440 * Math.pow(2, (midi - 69) / 12);
+      ALL_NOTES.push({ name, midi, freq });
+    }
+
+    function getNoteByName(noteName) {
+      return ALL_NOTES.find(n => n.name === noteName) || ALL_NOTES.find(n => n.name === 'C4');
+    }
+
+    const SCALE_PRESETS = {
+      'c-major-pent': ['C4', 'D4', 'E4', 'G4', 'A4', 'C5'],
+      'c-major':      ['C4', 'D4', 'E4', 'F4', 'G4', 'A4'],
+      'a-minor-pent': ['A3', 'C4', 'D4', 'E4', 'G4', 'A4'],
+      'c-blues':      ['C4', 'D#4', 'F4', 'F#4', 'G4', 'A#4'],
+      'whole-tone':   ['C4', 'D4', 'E4', 'F#4', 'G#4', 'A#4'],
+      'low-bass':     ['C3', 'E3', 'G3', 'A3', 'B3', 'C4'],
+    };
+
+    // 6 Skoog sides configuration:
+    // Three.js BoxGeometry material indices:
+    // 0: +X (Right), 1: -X (Left), 2: +Y (Top), 3: -Y (Bottom), 4: +Z (Front), 5: -Z (Back)
+    const CUBE_FACES = [
+      {
+        id: 0,
+        key: 'front',
+        label: 'Front Side',
+        colorName: 'Red',
+        hex: '#ef4444',
+        glowHex: '#fca5a5',
+        darkHex: '#991b1b',
+        note: 'C4',
+        // Target Euler angles to bring this face directly to +Z (toward camera)
+        targetEuler: { x: 0, y: 0, z: 0 },
+        normal: new THREE.Vector3(0, 0, 1)
+      },
+      {
+        id: 1,
+        key: 'right',
+        label: 'Right Side',
+        colorName: 'Blue',
+        hex: '#3b82f6',
+        glowHex: '#93c5fd',
+        darkHex: '#1e40af',
+        note: 'D4',
+        targetEuler: { x: 0, y: -Math.PI / 2, z: 0 },
+        normal: new THREE.Vector3(1, 0, 0)
+      },
+      {
+        id: 2,
+        key: 'top',
+        label: 'Top Side',
+        colorName: 'Yellow',
+        hex: '#facc15',
+        glowHex: '#fef08a',
+        darkHex: '#854d0e',
+        note: 'E4',
+        targetEuler: { x: Math.PI / 2, y: 0, z: 0 },
+        normal: new THREE.Vector3(0, 1, 0)
+      },
+      {
+        id: 3,
+        key: 'left',
+        label: 'Left Side',
+        colorName: 'Green',
+        hex: '#22c55e',
+        glowHex: '#86efac',
+        darkHex: '#166534',
+        note: 'G4',
+        targetEuler: { x: 0, y: Math.PI / 2, z: 0 },
+        normal: new THREE.Vector3(-1, 0, 0)
+      },
+      {
+        id: 4,
+        key: 'bottom',
+        label: 'Bottom Side',
+        colorName: 'Orange',
+        hex: '#f97316',
+        glowHex: '#fdba74',
+        darkHex: '#9a3412',
+        note: 'A4',
+        targetEuler: { x: -Math.PI / 2, y: 0, z: 0 },
+        normal: new THREE.Vector3(0, -1, 0)
+      },
+      {
+        id: 5,
+        key: 'back',
+        label: 'Back Side',
+        colorName: 'Purple',
+        hex: '#a855f7',
+        glowHex: '#d8b4fe',
+        darkHex: '#581c87',
+        note: 'C5',
+        targetEuler: { x: 0, y: Math.PI, z: 0 },
+        normal: new THREE.Vector3(0, 0, -1)
+      }
+    ];
+
+    // ----------------------------------------------------------------------------
+    // 2. APPLICATION STATE
+    // ----------------------------------------------------------------------------
+    const appState = {
+      activeFaceIndex: 0, // Currently front-facing side (starts on Front / Red)
+      instrument: 'marimba',
+      isControlsLocked: true, // Prevents accidental dropdown focus when using switches
+      isFocusMode: false,
+      isHighContrast: false,
+      isRolling: false,
+      rollStartTime: 0,
+      rollDuration: 780, // ms
+      startQuat: new THREE.Quaternion(),
+      endQuat: new THREE.Quaternion(),
+      spinAxis: new THREE.Vector3(1, 1, 0).normalize(),
+      extraSpins: Math.PI * 2,
+      // Per-face animation states (depression 0..1, glow 0..1)
+      faceAnim: CUBE_FACES.map(() => ({
+        pressAmount: 0,
+        pressVelocity: 0,
+        glowAmount: 0
+      }))
+    };
+
+    // ----------------------------------------------------------------------------
+    // 3. WEB AUDIO API SYNTHESIZER (Zero Latency, Multi-Timbre)
+    // ----------------------------------------------------------------------------
+    class SkoogAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+      }
+
+      ensureContext() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = 0.72;
+
+          // Gentle dynamics compressor to prevent clipping when multiple notes overlap
+          const compressor = this.ctx.createDynamicsCompressor();
+          compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+          compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+          compressor.ratio.setValueAtTime(4, this.ctx.currentTime);
+          compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
+          compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+
+          this.masterGain.connect(compressor);
+          compressor.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(noteName, instrument = 'marimba') {
+        try {
+          this.ensureContext();
+          const noteObj = getNoteByName(noteName);
+          const freq = noteObj.freq;
+          const now = this.ctx.currentTime;
+
+          if (instrument === 'marimba') {
+            this._playMarimba(freq, now);
+          } else if (instrument === 'epiano') {
+            this._playEPiano(freq, now);
+          } else if (instrument === 'synthpad') {
+            this._playSynthPad(freq, now);
+          } else if (instrument === 'pluck') {
+            this._playPluck(freq, now);
+          } else if (instrument === 'chime') {
+            this._playChime(freq, now);
+          } else {
+            this._playMarimba(freq, now);
+          }
+        } catch (err) {
+          console.warn('Audio playback warning:', err);
+        }
+      }
+
+      _playMarimba(freq, now) {
+        // Warm wooden bar fundamental + 4th harmonic overtone
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const gain1 = this.ctx.createGain();
+        const gain2 = this.ctx.createGain();
+
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 4, now);
+
+        gain1.gain.setValueAtTime(0.001, now);
+        gain1.gain.linearRampToValueAtTime(0.65, now + 0.012);
+        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+        gain2.gain.setValueAtTime(0.001, now);
+        gain2.gain.linearRampToValueAtTime(0.22, now + 0.005);
+        gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+        osc1.connect(gain1);
+        osc2.connect(gain2);
+        gain1.connect(this.masterGain);
+        gain2.connect(this.masterGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 0.9);
+        osc2.stop(now + 0.2);
+      }
+
+      _playEPiano(freq, now) {
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc1.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq, now);
+
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(freq * 2, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(freq * 5, now);
+        filter.frequency.exponentialRampToValueAtTime(freq * 1.5, now + 1.1);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.55, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.45);
+        osc2.stop(now + 1.45);
+      }
+
+      _playSynthPad(freq, now) {
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc1.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(freq * 0.997, now);
+
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 1.003, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(950, now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.38, now + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 1.65);
+        osc2.stop(now + 1.65);
+      }
+
+      _playPluck(freq, now) {
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(freq * 7, now);
+        filter.frequency.exponentialRampToValueAtTime(freq * 1.1, now + 0.45);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.55, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc.start(now);
+        osc.stop(now + 0.8);
+      }
+
+      _playChime(freq, now) {
+        const ratios = [1, 2.0, 2.98];
+        ratios.forEach((ratio, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq * ratio, now);
+
+          const peak = 0.42 / (idx + 1);
+          const decay = 1.6 / (idx * 0.6 + 1);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(peak, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + decay + 0.05);
+        });
+      }
+
+      // Subtle tactile "whoosh/click" sound when rolling cube
+      playRollSound() {
+        try {
+          this.ensureContext();
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(320, now + 0.16);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+          osc.connect(gain);
+          gain.connect(this.masterGain);
+          osc.start(now);
+          osc.stop(now + 0.24);
+        } catch (e) {}
+      }
+    }
+
+    const audioEngine = new SkoogAudioEngine();
+
+    // ----------------------------------------------------------------------------
+    // 4. THREE.JS 3D SKOOG CUBE ENGINE
+    // ----------------------------------------------------------------------------
+    let scene, camera, renderer, skoogGroup;
+    let facePadMeshes = [];   // Interactive pillowed buttons on each of the 6 sides
+    let faceHaloMeshes = [];  // Glowing outer ring around each pad
+    let faceLabelSprites = []; // Dynamic canvas textures showing Note & Side Name
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    // Drag-to-peek camera offset
+    let isPointerDown = false;
+    let pointerDownPos = { x: 0, y: 0 };
+    let peekOffset = { x: 0, y: 0 };
+    let targetPeekOffset = { x: 0, y: 0 };
+
+    function createPadLabelTexture(faceConfig, isPressed = false) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Clear background
+      ctx.clearRect(0, 0, 512, 512);
+
+      // Soft circular tactile pad backdrop
+      const centerX = 256;
+      const centerY = 256;
+      const radius = 215;
+
+      const grad = ctx.createRadialGradient(centerX - 40, centerY - 40, 20, centerX, centerY, radius);
+      if (isPressed) {
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.55, faceConfig.glowHex);
+        grad.addColorStop(1, faceConfig.hex);
+      } else {
+        grad.addColorStop(0, faceConfig.glowHex);
+        grad.addColorStop(0.45, faceConfig.hex);
+        grad.addColorStop(1, faceConfig.darkHex);
+      }
+
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // High-contrast crisp border ring
+      ctx.lineWidth = isPressed ? 18 : 12;
+      ctx.strokeStyle = isPressed ? '#ffffff' : 'rgba(255,255,255,0.85)';
+      ctx.stroke();
+
+      // Inner subtle concentric tactile ring (Skoog style sensor button)
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 152, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.stroke();
+
+      // Determine high-contrast text color (dark text on bright Yellow/Glow, white on darker colors)
+      const useDarkText = (faceConfig.colorName === 'Yellow') || isPressed;
+      const primaryText = useDarkText ? '#090d16' : '#ffffff';
+      const secondaryText = useDarkText ? 'rgba(9,13,22,0.78)' : 'rgba(255,255,255,0.88)';
+
+      // Side Number Badge at top of pad
+      ctx.fillStyle = secondaryText;
+      ctx.font = '700 32px Lexend, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`SIDE ${faceConfig.id + 1} • ${faceConfig.colorName.toUpperCase()}`, centerX, 148);
+
+      // Large Note Name in center
+      ctx.fillStyle = primaryText;
+      ctx.font = '800 124px Lexend, sans-serif';
+      ctx.fillText(faceConfig.note, centerX, 266);
+
+      // Bottom prompt
+      ctx.fillStyle = secondaryText;
+      ctx.font = '600 28px Lexend, sans-serif';
+      ctx.fillText('TOUCH OR ENTER', centerX, 376);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.anisotropy = 4;
+      texture.needsUpdate = true;
+      return texture;
+    }
+
+    function initThreeJS() {
+      const container = document.getElementById('canvas-wrapper');
+      const width = container.clientWidth || 600;
+      const height = container.clientHeight || 420;
+
+      scene = new THREE.Scene();
+
+      camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
+      camera.position.set(0, 0.25, 6.4);
+      camera.lookAt(0, 0, 0);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      // Studio Lighting Setup
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+      scene.add(ambientLight);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
+      keyLight.position.set(4, 6, 7);
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xc7d2fe, 0.45);
+      fillLight.position.set(-5, -3, 4);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.PointLight(0xffffff, 0.5, 20);
+      rimLight.position.set(0, 4, -5);
+      scene.add(rimLight);
+
+      // Main Skoog Cube Group
+      skoogGroup = new THREE.Group();
+      scene.add(skoogGroup);
+
+      // 1. Soft-touch rounded-look dark charcoal Skoog foam body
+      // Build a beveled/rounded core using multiple overlapping rounded boxes or smooth geometry
+      const bodySize = 2.55;
+      const coreGeometry = new THREE.BoxGeometry(bodySize, bodySize, bodySize, 6, 6, 6);
+      // Slightly spherize vertices for that iconic soft-foam Skoog pillowed cube silhouette
+      const posAttr = coreGeometry.attributes.position;
+      const v = new THREE.Vector3();
+      const half = bodySize / 2;
+      for (let i = 0; i < posAttr.count; i++) {
+        v.fromBufferAttribute(posAttr, i);
+        // Smooth corner rounding
+        const nx = v.x / half;
+        const ny = v.y / half;
+        const nz = v.z / half;
+        const r2 = nx * nx + ny * ny + nz * nz;
+        const factor = 1 - 0.085 * Math.max(0, r2 - 1);
+        v.multiplyScalar(factor);
+        posAttr.setXYZ(i, v.x, v.y, v.z);
+      }
+      coreGeometry.computeVertexNormals();
+
+      const bodyMaterial = new THREE.MeshStandardMaterial({
+        color: 0x1e2433,
+        roughness: 0.62,
+        metalness: 0.08,
+      });
+      const bodyMesh = new THREE.Mesh(coreGeometry, bodyMaterial);
+      skoogGroup.add(bodyMesh);
+
+      // 2. Create the 6 Tactile Cylindrical/Pillowed Sensor Pads on each face
+      facePadMeshes = [];
+      faceHaloMeshes = [];
+
+      const padRadius = 0.94;
+      const padDepth = 0.24;
+      const padDistance = bodySize / 2 + 0.02;
+
+      CUBE_FACES.forEach((face, idx) => {
+        const faceHolder = new THREE.Group();
+
+        // Orient holder to face outward along face.normal
+        const lookTarget = face.normal.clone();
+        faceHolder.position.copy(face.normal.clone().multiplyScalar(padDistance));
+        faceHolder.lookAt(face.normal.clone().multiplyScalar(padDistance * 2));
+
+        // Glowing halo ring (expands & brightens when pressed)
+        const haloGeo = new THREE.RingGeometry(padRadius * 0.94, padRadius * 1.18, 48);
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(face.glowHex),
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide
+        });
+        const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+        haloMesh.position.z = 0.01;
+        faceHolder.add(haloMesh);
+        faceHaloMeshes.push(haloMesh);
+
+        // Tactile circular button pad (Cylinder rotated so flat cap faces +Z)
+        const padGeo = new THREE.CylinderGeometry(padRadius * 0.94, padRadius, padDepth, 48);
+        padGeo.rotateX(Math.PI / 2);
+
+        const labelTex = createPadLabelTexture(face, false);
+        const sideMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(face.darkHex),
+          roughness: 0.45,
+          metalness: 0.05
+        });
+        const capMat = new THREE.MeshStandardMaterial({
+          map: labelTex,
+          roughness: 0.35,
+          metalness: 0.04,
+          emissive: new THREE.Color(face.hex),
+          emissiveIntensity: 0.12
+        });
+
+        // Cylinder materials: [side, topCap (+Z after rotateX), bottomCap]
+        const padMesh = new THREE.Mesh(padGeo, [sideMat, capMat, sideMat]);
+        padMesh.userData = { faceIndex: idx };
+        faceHolder.add(padMesh);
+        facePadMeshes.push(padMesh);
+
+        skoogGroup.add(faceHolder);
+      });
+
+      // Set initial orientation cleanly to Front Side (id 0)
+      const initEuler = CUBE_FACES[0].targetEuler;
+      skoogGroup.quaternion.setFromEuler(new THREE.Euler(initEuler.x, initEuler.y, initEuler.z, 'XYZ'));
+
+      // Pointer / Touch / Click interaction on canvas
+      const domElem = renderer.domElement;
+      domElem.addEventListener('pointerdown', onCanvasPointerDown);
+      window.addEventListener('pointermove', onCanvasPointerMove);
+      window.addEventListener('pointerup', onCanvasPointerUp);
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    function updateFaceTexture(faceIndex, isPressed = false) {
+      const face = CUBE_FACES[faceIndex];
+      const padMesh = facePadMeshes[faceIndex];
+      if (!padMesh) return;
+      const capMat = padMesh.material[1];
+      if (capMat.map) capMat.map.dispose();
+      capMat.map = createPadLabelTexture(face, isPressed);
+      capMat.needsUpdate = true;
+    }
+
+    function onWindowResize() {
+      if (!renderer || !camera) return;
+      const container = document.getElementById('canvas-wrapper');
+      const width = container.clientWidth || 600;
+      const height = container.clientHeight || 420;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+    }
+
+    // ----------------------------------------------------------------------------
+    // 5. POINTER RAYCASTING (CLICK / TAP ANY VISIBLE SIDE OF THE 3D CUBE)
+    // ----------------------------------------------------------------------------
+    function getHitFaceIndex(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const intersects = raycaster.intersectObjects(facePadMeshes, false);
+      if (intersects.length > 0) {
+        return intersects[0].object.userData.faceIndex;
+      }
+      return -1;
+    }
+
+    function onCanvasPointerDown(e) {
+      isPointerDown = true;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+
+      const hitIndex = getHitFaceIndex(e.clientX, e.clientY);
+      if (hitIndex !== -1) {
+        // Immediate tactile & musical trigger on touch/click!
+        triggerFaceSoundAndAnimation(hitIndex, true);
+      }
+    }
+
+    function onCanvasPointerMove(e) {
+      if (!isPointerDown) return;
+      const dx = (e.clientX - pointerDownPos.x) * 0.004;
+      const dy = (e.clientY - pointerDownPos.y) * 0.004;
+      targetPeekOffset.x = Math.max(-0.45, Math.min(0.45, dy));
+      targetPeekOffset.y = Math.max(-0.55, Math.min(0.55, dx));
+    }
+
+    function onCanvasPointerUp() {
+      isPointerDown = false;
+      // Gently return peek angle back to center so front face remains aligned
+      targetPeekOffset.x = 0;
+      targetPeekOffset.y = 0;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 6. CORE INTERACTION LOGIC: ROLL CUBE (SWITCH 1) & PLAY FACE (SWITCH 2)
+    // ----------------------------------------------------------------------------
+
+    /**
+     * Switch 1 (Spacebar or Roll Button):
+     * Rotates the 3D Skoog cube like rolling a die to a random new side,
+     * landing cleanly facing the user.
+     */
+    function rollCubeToRandomSide() {
+      // Pick a random face different from the current active face
+      let nextIndex = Math.floor(Math.random() * (CUBE_FACES.length - 1));
+      if (nextIndex >= appState.activeFaceIndex) {
+        nextIndex += 1;
+      }
+
+      appState.activeFaceIndex = nextIndex;
+      const targetFace = CUBE_FACES[nextIndex];
+
+      // Capture starting quaternion
+      appState.startQuat.copy(skoogGroup.quaternion);
+
+      // Target quaternion that faces the selected side cleanly toward camera (+Z)
+      const e = targetFace.targetEuler;
+      appState.endQuat.setFromEuler(new THREE.Euler(e.x, e.y, e.z, 'XYZ'));
+
+      // Randomize a lively 3D tumbling axis for the die-roll feel
+      const axes = [
+        new THREE.Vector3(1, 0.7, 0.3),
+        new THREE.Vector3(-0.8, 1, 0.4),
+        new THREE.Vector3(0.5, -1, 0.6),
+        new THREE.Vector3(1, -0.6, -0.4)
+      ];
+      appState.spinAxis = axes[Math.floor(Math.random() * axes.length)].normalize();
+
+      appState.rollStartTime = performance.now();
+      appState.isRolling = true;
+
+      // Audio + UI feedback
+      audioEngine.playRollSound();
+      flashSwitchButton('btn-switch-roll');
+      updateActiveFaceUI();
+      setStatus(`Rolled to ${targetFace.label} (${targetFace.colorName}) — Note ${targetFace.note}`);
+    }
+
+    /**
+     * Switch 2 (Enter key or Play Button) OR Direct Click/Tap on a Cube Pad:
+     * Plays the assigned musical note and animates the pad depressing inward & glowing.
+     */
+    function triggerFaceSoundAndAnimation(faceIndex, makeActiveIfClicked = false) {
+      const face = CUBE_FACES[faceIndex];
+      if (!face) return;
+
+      // Play musical tone immediately
+      audioEngine.playTone(face.note, appState.instrument);
+
+      // Trigger tactile inward depression & bright color shift
+      const anim = appState.faceAnim[faceIndex];
+      anim.pressAmount = 1.0;
+      anim.glowAmount = 1.0;
+      updateFaceTexture(faceIndex, true);
+
+      // Revert pressed texture highlight smoothly after 260ms
+      clearTimeout(face._resetTimer);
+      face._resetTimer = setTimeout(() => {
+        updateFaceTexture(faceIndex, false);
+      }, 260);
+
+      // If user clicked a side directly, also sync UI readout if desired
+      if (makeActiveIfClicked && !appState.isRolling) {
+        // Highlight row in sidebar
+        highlightConfigRow(faceIndex);
+      }
+
+      // Flash Switch 2 button if triggered on active face
+      if (faceIndex === appState.activeFaceIndex) {
+        flashSwitchButton('btn-switch-play');
+      }
+
+      // Show floating musical note burst badge
+      showNoteBurst(face);
+      setStatus(`Played ${face.label} (${face.colorName}) — Note ${face.note}`);
+    }
+
+    function flashSwitchButton(btnId) {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.classList.add('is-active');
+      clearTimeout(btn._flashTimer);
+      btn._flashTimer = setTimeout(() => {
+        btn.classList.remove('is-active');
+      }, 180);
+    }
+
+    function showNoteBurst(face) {
+      const burst = document.getElementById('note-burst');
+      burst.textContent = `♪ ${face.note} (${face.colorName})`;
+      burst.style.borderColor = face.hex;
+      burst.style.color = face.glowHex;
+      burst.classList.remove('opacity-0');
+      burst.classList.add('opacity-100');
+
+      clearTimeout(burst._hideTimer);
+      burst._hideTimer = setTimeout(() => {
+        burst.classList.remove('opacity-100');
+        burst.classList.add('opacity-0');
+      }, 650);
+    }
+
+    function setStatus(text) {
+      const el = document.getElementById('status-text');
+      if (el) el.textContent = text;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 7. ANIMATION LOOP (3D Easing Physics + Tactile Spring Depression)
+    // ----------------------------------------------------------------------------
+    function easeOutBack(t) {
+      const c1 = 1.35;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+
+    function animateLoop(now) {
+      requestAnimationFrame(animateLoop);
+
+      // 1. Handle Die-Roll Rotation Interpolation
+      if (appState.isRolling) {
+        const elapsed = now - appState.rollStartTime;
+        const rawT = Math.min(1, elapsed / appState.rollDuration);
+        const easedT = easeOutBack(rawT);
+
+        // Slerp toward target face orientation (Three.js r128 static slerp)
+        const baseQuat = new THREE.Quaternion();
+        THREE.Quaternion.slerp(
+          appState.startQuat,
+          appState.endQuat,
+          baseQuat,
+          Math.min(1, easedT)
+        );
+
+        // Add full 360-degree tumble spin that resolves cleanly to 0 at rawT = 1
+        const spinAngle = (1 - rawT) * (1 - rawT) * Math.PI * 2;
+        const tumbleQuat = new THREE.Quaternion().setFromAxisAngle(appState.spinAxis, spinAngle);
+
+        skoogGroup.quaternion.copy(tumbleQuat).multiply(baseQuat);
+
+        if (rawT >= 1) {
+          appState.isRolling = false;
+          skoogGroup.quaternion.copy(appState.endQuat);
+        }
+      } else {
+        // Gentle idle breathing float + optional pointer peek offset
+        peekOffset.x += (targetPeekOffset.x - peekOffset.x) * 0.12;
+        peekOffset.y += (targetPeekOffset.y - peekOffset.y) * 0.12;
+
+        const idleTiltX = Math.sin(now * 0.0014) * 0.045 + peekOffset.x;
+        const idleTiltY = Math.cos(now * 0.0011) * 0.055 + peekOffset.y;
+
+        const idleQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(idleTiltX, idleTiltY, 0, 'XYZ'));
+        skoogGroup.quaternion.copy(idleQuat).multiply(appState.endQuat);
+      }
+
+      // 2. Animate Tactile Depression & Glow on all 6 Pads
+      for (let i = 0; i < CUBE_FACES.length; i++) {
+        const anim = appState.faceAnim[i];
+        const padMesh = facePadMeshes[i];
+        const haloMesh = faceHaloMeshes[i];
+
+        if (anim.pressAmount > 0.001 || anim.glowAmount > 0.001) {
+          // Smooth spring-back decay
+          anim.pressAmount *= 0.84;
+          anim.glowAmount *= 0.88;
+
+          // Depress pad inward along local -Z and compress slightly
+          padMesh.position.z = -anim.pressAmount * 0.11;
+          const squash = 1 - anim.pressAmount * 0.04;
+          padMesh.scale.set(1 + anim.pressAmount * 0.03, 1 + anim.pressAmount * 0.03, squash);
+
+          // Glow intensity boost
+          padMesh.material[1].emissiveIntensity = 0.12 + anim.glowAmount * 0.55;
+
+          // Expanding halo ring
+          haloMesh.material.opacity = anim.glowAmount * 0.85;
+          const haloScale = 1 + (1 - anim.glowAmount) * 0.28;
+          haloMesh.scale.set(haloScale, haloScale, 1);
+        } else {
+          padMesh.position.z = 0;
+          padMesh.scale.set(1, 1, 1);
+          padMesh.material[1].emissiveIntensity = 0.12;
+          haloMesh.material.opacity = 0;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // ----------------------------------------------------------------------------
+    // 8. UI RENDERING & SWITCH-SAFE EVENT BINDINGS
+    // ----------------------------------------------------------------------------
+    function buildFacesConfigUI() {
+      const listContainer = document.getElementById('faces-config-list');
+      listContainer.innerHTML = '';
+
+      CUBE_FACES.forEach((face, idx) => {
+        const row = document.createElement('div');
+        row.id = `face-row-${idx}`;
+        row.className = 'flex items-center justify-between gap-2.5 p-2.5 rounded-2xl bg-studio-800/75 border border-slate-700/80 transition-all hover:border-slate-500';
+
+        // Left: Color swatch + Face Name + Play audition button
+        const leftPart = document.createElement('button');
+        leftPart.type = 'button';
+        leftPart.className = 'flex items-center gap-3 text-left flex-1 min-w-0 cursor-pointer group';
+        leftPart.title = `Click to play ${face.label}`;
+        leftPart.onclick = () => {
+          // Rotate cleanly to this face & play its tone
+          appState.activeFaceIndex = idx;
+          const e = face.targetEuler;
+          appState.endQuat.setFromEuler(new THREE.Euler(e.x, e.y, e.z, 'XYZ'));
+          appState.isRolling = false;
+          updateActiveFaceUI();
+          triggerFaceSoundAndAnimation(idx, true);
+        };
+
+        const swatch = document.createElement('span');
+        swatch.className = 'w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center font-extrabold text-xs shadow-sm';
+        swatch.style.backgroundColor = face.hex;
+        swatch.style.color = face.colorName === 'Yellow' ? '#090d16' : '#ffffff';
+        swatch.textContent = idx + 1;
+
+        const textWrap = document.createElement('div');
+        textWrap.className = 'truncate';
+        textWrap.innerHTML = `
+          <div class="text-sm font-bold text-white group-hover:text-amber-200 transition-colors truncate">
+            ${face.colorName} <span class="text-xs font-normal text-slate-400">(${face.label.replace(' Side', '')})</span>
+          </div>
+        `;
+
+        leftPart.appendChild(swatch);
+        leftPart.appendChild(textWrap);
+
+        // Right: Note Pitch Dropdown
+        const select = document.createElement('select');
+        select.id = `note-select-${idx}`;
+        select.ariaLabel = `Select musical note for ${face.colorName} side`;
+        select.className = 'config-control rounded-xl bg-studio-950 border border-slate-700 text-white font-bold text-sm px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer';
+
+        ALL_NOTES.forEach(n => {
+          const opt = document.createElement('option');
+          opt.value = n.name;
+          opt.textContent = n.name;
+          if (n.name === face.note) opt.selected = true;
+          select.appendChild(opt);
+        });
+
+        select.addEventListener('change', (e) => {
+          face.note = e.target.value;
+          updateFaceTexture(idx, false);
+          updateActiveFaceUI();
+          document.getElementById('select-preset').value = 'custom';
+          // Audition new note immediately and blur dropdown so Space/Enter stay safe!
+          triggerFaceSoundAndAnimation(idx, false);
+          e.target.blur();
+        });
+
+        row.appendChild(leftPart);
+        row.appendChild(select);
+        listContainer.appendChild(row);
+      });
+
+      highlightConfigRow(appState.activeFaceIndex);
+    }
+
+    function highlightConfigRow(activeIdx) {
+      CUBE_FACES.forEach((_, idx) => {
+        const row = document.getElementById(`face-row-${idx}`);
+        if (!row) return;
+        if (idx === activeIdx) {
+          row.classList.add('ring-2', 'ring-amber-400/80', 'bg-studio-800');
+        } else {
+          row.classList.remove('ring-2', 'ring-amber-400/80', 'bg-studio-800');
+        }
+      });
+    }
+
+    function updateActiveFaceUI() {
+      const face = CUBE_FACES[appState.activeFaceIndex];
+      const dot = document.getElementById('active-color-dot');
+      const nameEl = document.getElementById('active-face-name');
+      const noteBadge = document.getElementById('active-note-badge');
+      const playBtnNote = document.getElementById('btn-play-note-label');
+      const glow = document.getElementById('studio-glow');
+
+      dot.style.backgroundColor = face.hex;
+      dot.style.color = face.colorName === 'Yellow' ? '#090d16' : '#ffffff';
+      dot.textContent = face.id + 1;
+
+      nameEl.textContent = `${face.label} (${face.colorName})`;
+      noteBadge.textContent = face.note;
+      playBtnNote.textContent = face.note;
+
+      if (glow) {
+        glow.style.background = `radial-gradient(circle at 50% 50%, ${face.hex} 0%, transparent 65%)`;
+      }
+
+      highlightConfigRow(appState.activeFaceIndex);
+    }
+
+    function syncLockControlsState() {
+      const controls = document.querySelectorAll('.config-control');
+      const lockBtn = document.getElementById('btn-lock-controls');
+      const lockLabel = document.getElementById('lock-label');
+
+      controls.forEach(el => {
+        el.disabled = appState.isControlsLocked;
+        if (appState.isControlsLocked) {
+          el.classList.add('opacity-60', 'cursor-not-allowed');
+        } else {
+          el.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
+      });
+
+      if (appState.isControlsLocked) {
+        lockBtn.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 border transition-all bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25';
+        lockLabel.textContent = 'Play Mode: Locked';
+      } else {
+        lockBtn.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 border transition-all bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25';
+        lockLabel.textContent = 'Setup Mode: Unlocked';
+      }
+    }
+
+    function bindGlobalControlsAndSwitches() {
+      // 1. GLOBAL SWITCH KEYSTROKE HANDLER (Space = Switch 1 Roll, Enter = Switch 2 Play)
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.key === ' ') {
+          // Prevent page scrolling or focused button activation
+          e.preventDefault();
+          e.stopPropagation();
+          if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+          }
+          if (!e.repeat) {
+            rollCubeToRandomSide();
+          }
+        } else if (e.code === 'Enter' || e.key === 'Enter') {
+          // Prevent accidental dropdown/form submission
+          e.preventDefault();
+          e.stopPropagation();
+          if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+          }
+          if (!e.repeat) {
+            triggerFaceSoundAndAnimation(appState.activeFaceIndex, false);
+          }
+        }
+      }, { capture: true });
+
+      // 2. On-Screen Switch Buttons (Mouse / Touch)
+      document.getElementById('btn-switch-roll').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        rollCubeToRandomSide();
+      });
+
+      document.getElementById('btn-switch-play').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        triggerFaceSoundAndAnimation(appState.activeFaceIndex, false);
+      });
+
+      // 3. Play Mode / Lock Controls Toggle
+      document.getElementById('btn-lock-controls').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        appState.isControlsLocked = !appState.isControlsLocked;
+        syncLockControlsState();
+        setStatus(
+          appState.isControlsLocked
+            ? 'Play Mode Locked — Setup controls protected from switch presses'
+            : 'Setup Mode Unlocked — You can now change notes & instruments'
+        );
+      });
+
+      // 4. High Contrast Toggle
+      document.getElementById('btn-contrast').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        appState.isHighContrast = !appState.isHighContrast;
+        document.body.classList.toggle('high-contrast', appState.isHighContrast);
+      });
+
+      // 5. Focus / Guided View Toggle (Expands 3D cube stage full width)
+      document.getElementById('btn-focus-mode').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        appState.isFocusMode = !appState.isFocusMode;
+        const configPanel = document.getElementById('config-panel');
+        const stageSection = document.getElementById('stage-section');
+        const label = document.getElementById('focus-mode-label');
+
+        if (appState.isFocusMode) {
+          configPanel.classList.add('hidden');
+          stageSection.classList.remove('lg:col-span-7', 'xl:col-span-8');
+          stageSection.classList.add('lg:col-span-12');
+          label.textContent = 'Show Setup';
+        } else {
+          configPanel.classList.remove('hidden');
+          stageSection.classList.remove('lg:col-span-12');
+          stageSection.classList.add('lg:col-span-7', 'xl:col-span-8');
+          label.textContent = 'Focus View';
+        }
+        setTimeout(onWindowResize, 50);
+      });
+
+      // 6. Instrument Selector
+      document.getElementById('select-instrument').addEventListener('change', (e) => {
+        appState.instrument = e.target.value;
+        e.target.blur();
+        triggerFaceSoundAndAnimation(appState.activeFaceIndex, false);
+      });
+
+      // 7. Scale Preset Selector
+      document.getElementById('select-preset').addEventListener('change', (e) => {
+        const presetNotes = SCALE_PRESETS[e.target.value];
+        if (presetNotes) {
+          CUBE_FACES.forEach((face, idx) => {
+            face.note = presetNotes[idx];
+            const sel = document.getElementById(`note-select-${idx}`);
+            if (sel) sel.value = face.note;
+            updateFaceTexture(idx, false);
+          });
+          updateActiveFaceUI();
+          triggerFaceSoundAndAnimation(appState.activeFaceIndex, false);
+        }
+        e.target.blur();
+      });
+
+      // 8. Preview All 6 Notes Sequentially
+      document.getElementById('btn-test-all').addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        CUBE_FACES.forEach((face, idx) => {
+          setTimeout(() => {
+            triggerFaceSoundAndAnimation(idx, false);
+          }, idx * 240);
+        });
+      });
+    }
+
+    // ----------------------------------------------------------------------------
+    // 9. BOOTSTRAP ON WINDOW LOAD
+    // ----------------------------------------------------------------------------
+    window.onload = function () {
+      initThreeJS();
+      buildFacesConfigUI();
+      updateActiveFaceUI();
+      bindGlobalControlsAndSwitches();
+      syncLockControlsState();
+      requestAnimationFrame(animateLoop);
+    };
+  </script>
+</body>
+</html>
